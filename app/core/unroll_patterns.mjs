@@ -66,6 +66,7 @@ function computeStripConnectionHoles2D(quads2D, options = {}) {
     const edgeCount = new Map();
     const edgeData = new Map();
     let stripMinW = Infinity;
+    const rawEdges = [];
 
     for (let qi = 0; qi < quads2D.length; qi++) {
         const rawPts = Array.isArray(quads2D[qi]) ? quads2D[qi] : (quads2D[qi]?.pts || []);
@@ -77,7 +78,30 @@ function computeStripConnectionHoles2D(quads2D, options = {}) {
             const pA = pts[c], pB = pts[(c + 1) % 4];
             const eLen = Math.hypot(pB[0] - pA[0], pB[1] - pA[1]);
             if (eLen > 1e-5 && eLen < stripMinW) stripMinW = eLen;
+            rawEdges.push({ pA, pB, cx, cy });
+        }
+    }
+
+    // Cancel shared portions even when unfolded neighboring edges differ in length.
+    // Matching whole edges would mistake these internal folds for panel boundaries.
+    const vertices = [...new Map(rawEdges.flatMap(e => [e.pA, e.pB]).map(p => [ptKey(p), p])).values()];
+    for (const edge of rawEdges) {
+        const dx = edge.pB[0] - edge.pA[0], dy = edge.pB[1] - edge.pA[1];
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-5) continue;
+        const cuts = [0, 1];
+        for (const p of vertices) {
+            const t = ((p[0] - edge.pA[0]) * dx + (p[1] - edge.pA[1]) * dy) / (len * len);
+            const distance = Math.abs((p[0] - edge.pA[0]) * dy - (p[1] - edge.pA[1]) * dx) / len;
+            if (t > 1e-8 && t < 1 - 1e-8 && distance < 1e-5) cuts.push(t);
+        }
+        cuts.sort((a, b) => a - b);
+        for (let i = 1; i < cuts.length; i++) {
+            const pA = [edge.pA[0] + dx * cuts[i - 1], edge.pA[1] + dy * cuts[i - 1]];
+            const pB = [edge.pA[0] + dx * cuts[i], edge.pA[1] + dy * cuts[i]];
+            const { cx, cy } = edge;
             const kA = ptKey(pA), kB = ptKey(pB);
+            if (kA === kB) continue;
             const eKey = kA < kB ? `${kA}|${kB}` : `${kB}|${kA}`;
             edgeCount.set(eKey, (edgeCount.get(eKey) || 0) + 1);
             if (!edgeData.has(eKey)) {
@@ -182,8 +206,8 @@ function computeStripConnectionHoles2D(quads2D, options = {}) {
     for (const segs of chains) {
         let totalLen = 0;
         for (const s of segs) totalLen += s.len;
-        // Skip short end-cap edges; place connection holes along longitudinal panel edges
-        if (totalLen < Math.max(diamM * 1.5, safeStripW * 1.35)) continue;
+        // Include end caps to follow the complete panel contour.
+        if (totalLen < visualRadM * 3.2) continue;
 
         const insetEdge = Math.min(totalLen * 0.18, Math.max(visualRadM * 1.6, 0.005));
         const usableLen = Math.max(0, totalLen - 2 * insetEdge);
@@ -223,7 +247,17 @@ function computeStripConnectionHoles2D(quads2D, options = {}) {
             }
         }
     }
-    return holes;
+    // At sharp corners, reject holes that would cross another contour edge.
+    const accepted = [];
+    for (const h of holes) {
+        if (boundarySegs.some(s => {
+            const t = Math.max(0, Math.min(s.len, (h.x - s.pA[0]) * s.tx + (h.y - s.pA[1]) * s.ty));
+            return Math.hypot(h.x - s.pA[0] - s.tx * t, h.y - s.pA[1] - s.ty * t) < h.r * 1.05 - 1e-9;
+        })) continue;
+        if (accepted.some(p => Math.hypot(h.x - p.x, h.y - p.y) < (h.r + p.r) * 1.2)) continue;
+        accepted.push(h);
+    }
+    return accepted;
 }
 
 function unrollFaceLoop2D(vertices, quads, loop, options = {}) {
