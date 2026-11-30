@@ -824,6 +824,7 @@ function optimizeFaceLoopsToPQ(solidOrVerts, arg2 = 64, arg3 = 0.65, arg4 = {}, 
         quadToLoopId = walked.quadToLoopId;
     }
 
+    const fixedSet = new Set(solidData?.fixedVertexIndices || []);
     const nV = vertices.length;
     const isArrayVerts = !(vertices[0] && vertices[0].x !== undefined);
     const origVerts = vertices.map(v => toV3(v));
@@ -879,7 +880,7 @@ function optimizeFaceLoopsToPQ(solidOrVerts, arg2 = 64, arg3 = 0.65, arg4 = {}, 
         if (iterMaxErrM <= targetErrorM) break;
         const step = 0.85;
         for (let v = 0; v < nV; v++) {
-            if (accumWeight[v] > 0) {
+            if (!fixedSet.has(v) && accumWeight[v] > 0) {
                 workVerts[v].addScaledVector(accumDelta[v], step / accumWeight[v]);
             }
         }
@@ -888,7 +889,7 @@ function optimizeFaceLoopsToPQ(solidOrVerts, arg2 = 64, arg3 = 0.65, arg4 = {}, 
     // Polish pass if any quad exceeds 2e-5 m before round6 snapping so every preset has >=10x PQ margin
     let postStats = computeMeshPlanarityStats(workVerts, quads);
     if (postStats.maxQuadPlanarityErrorM > Math.min(2e-5, maxAllowedM * 0.1)) {
-        planarizeQuadMesh(workVerts, quads, null, {
+        planarizeQuadMesh(workVerts, quads, fixedSet, {
             iterations: 180,
             targetErrorM: Math.min(2e-6, maxAllowedM * 0.02)
         });
@@ -898,9 +899,12 @@ function optimizeFaceLoopsToPQ(solidOrVerts, arg2 = 64, arg3 = 0.65, arg4 = {}, 
     const r6 = (val) => Math.round(val * 1e6) / 1e6;
     let maxShift = 0;
     for (let i = 0; i < nV; i++) {
-        workVerts[i].x = r6(workVerts[i].x);
-        workVerts[i].y = r6(workVerts[i].y);
-        workVerts[i].z = r6(workVerts[i].z);
+        if (fixedSet.has(i)) workVerts[i].copy(origVerts[i]);
+        if (!fixedSet.has(i)) {
+            workVerts[i].x = r6(workVerts[i].x);
+            workVerts[i].y = r6(workVerts[i].y);
+            workVerts[i].z = r6(workVerts[i].z);
+        }
         const sh = workVerts[i].distanceTo(origVerts[i]);
         if (sh > maxShift) maxShift = sh;
         if (isArrayVerts) {

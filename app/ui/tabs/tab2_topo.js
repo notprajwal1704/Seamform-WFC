@@ -10,6 +10,7 @@
  */
 
 import * as THREE from 'three';
+import { tileGeometryScale } from '../../core/tile_dimensions.mjs';
 import {
     appState,
     actions,
@@ -1056,11 +1057,12 @@ export function buildWeldedGraph({ weldTol = 1e-4, mergeCollinear = appState.mer
         const tileDef = TILES[v.tile];
         if (!tileDef || !tileDef.graph || !tileDef.graph.edges || tileDef.graph.edges.length === 0) continue;
         const center = voxelCenter(v.x, v.y, v.z);
+        const geometryScale = tileGeometryScale(tileDef, VOXEL_SIZE);
         const tv = tileDef.graph.vertices, te = tileDef.graph.edges;
         rawVertexCount += tv.length; rawEdgeCount += te.length;
         const localMap = new Int32Array(tv.length);
         for (let j = 0; j < tv.length; j++) {
-            localMap[j] = weldPoint(center.x + tv[j][0] * VOXEL_SIZE, center.y + tv[j][1] * VOXEL_SIZE, center.z + tv[j][2] * VOXEL_SIZE);
+            localMap[j] = weldPoint(center.x + tv[j][0] * geometryScale, center.y + tv[j][1] * geometryScale, center.z + tv[j][2] * geometryScale);
         }
         for (let j = 0; j < te.length; j++) {
             const u = localMap[te[j][0]], w = localMap[te[j][1]];
@@ -1141,13 +1143,14 @@ export function draw(opts = {}) {
         const tileDef = TILES[v.tile];
         if (!tileDef) continue;
         const center = voxelCenter(v.x, v.y, v.z);
+        const geometryScale = tileGeometryScale(tileDef, VOXEL_SIZE);
         const [cr, cg, cb] = tileDef.color;
 
         if (tileDef.quads && tileDef.quads.length > 0) {
             for (const quad of tileDef.quads) {
                 const baseVertex = positions.length / 3;
                 for (let k = 0; k < 4; k++) {
-                    positions.push(center.x + quad[k][0] * VOXEL_SIZE, center.y + quad[k][1] * VOXEL_SIZE, center.z + quad[k][2] * VOXEL_SIZE);
+                    positions.push(center.x + quad[k][0] * geometryScale, center.y + quad[k][1] * geometryScale, center.z + quad[k][2] * geometryScale);
                     colors.push(cr, cg, cb);
                 }
                 indices.push(baseVertex, baseVertex + 1, baseVertex + 2, baseVertex, baseVertex + 2, baseVertex + 3);
@@ -1155,8 +1158,8 @@ export function draw(opts = {}) {
                 for (let k = 0; k < 4; k++) {
                     const a = quad[k], b = quad[(k + 1) % 4];
                     wirePositions.push(
-                        center.x + a[0] * VOXEL_SIZE, center.y + a[1] * VOXEL_SIZE, center.z + a[2] * VOXEL_SIZE,
-                        center.x + b[0] * VOXEL_SIZE, center.y + b[1] * VOXEL_SIZE, center.z + b[2] * VOXEL_SIZE
+                        center.x + a[0] * geometryScale, center.y + a[1] * geometryScale, center.z + a[2] * geometryScale,
+                        center.x + b[0] * geometryScale, center.y + b[1] * geometryScale, center.z + b[2] * geometryScale
                     );
                 }
                 activeQuadCount++;
@@ -1165,7 +1168,7 @@ export function draw(opts = {}) {
             for (const quad of tileDef.previewQuads) {
                 const baseVertex = customPreviewPos.length / 3;
                 for (let k = 0; k < 4; k++) {
-                    customPreviewPos.push(center.x + quad[k][0] * VOXEL_SIZE, center.y + quad[k][1] * VOXEL_SIZE, center.z + quad[k][2] * VOXEL_SIZE);
+                    customPreviewPos.push(center.x + quad[k][0] * geometryScale, center.y + quad[k][1] * geometryScale, center.z + quad[k][2] * geometryScale);
                     customPreviewCol.push(cr, cg, cb);
                 }
                 customPreviewIdx.push(baseVertex, baseVertex + 1, baseVertex + 2, baseVertex, baseVertex + 2, baseVertex + 3);
@@ -1173,8 +1176,8 @@ export function draw(opts = {}) {
                 for (let k = 0; k < ringN; k++) {
                     const a = quad[k], b = quad[(k + 1) % ringN];
                     customPreviewWire.push(
-                        center.x + a[0] * VOXEL_SIZE, center.y + a[1] * VOXEL_SIZE, center.z + a[2] * VOXEL_SIZE,
-                        center.x + b[0] * VOXEL_SIZE, center.y + b[1] * VOXEL_SIZE, center.z + b[2] * VOXEL_SIZE
+                        center.x + a[0] * geometryScale, center.y + a[1] * geometryScale, center.z + a[2] * geometryScale,
+                        center.x + b[0] * geometryScale, center.y + b[1] * geometryScale, center.z + b[2] * geometryScale
                     );
                 }
                 activeQuadCount++;
@@ -1359,10 +1362,11 @@ export function draw(opts = {}) {
             const tv = voxels[targetIdx], tileDef = TILES[ev.candidateTile];
             if (tv && tileDef && tileDef.quads.length > 0) {
                 const tc = voxelCenter(tv.x, tv.y, tv.z);
+                const geometryScale = tileGeometryScale(tileDef, VOXEL_SIZE);
                 const gPos = [], gIdx = [];
                 for (const quad of tileDef.quads) {
                     const baseV = gPos.length / 3;
-                    for (let k = 0; k < 4; k++) gPos.push(tc.x + quad[k][0] * VOXEL_SIZE, tc.y + quad[k][1] * VOXEL_SIZE, tc.z + quad[k][2] * VOXEL_SIZE);
+                    for (let k = 0; k < 4; k++) gPos.push(tc.x + quad[k][0] * geometryScale, tc.y + quad[k][1] * geometryScale, tc.z + quad[k][2] * geometryScale);
                     gIdx.push(baseV, baseV + 1, baseV + 2, baseV, baseV + 2, baseV + 3);
                 }
                 const gGeo = new THREE.BufferGeometry();
@@ -1372,10 +1376,11 @@ export function draw(opts = {}) {
                 viewport.substepGroup.add(new THREE.Mesh(gGeo, ev.allowed ? sharedMaterials.subGhostOk : sharedMaterials.subGhostFail));
             } else if (tv && tileDef && tileDef.graph && tileDef.graph.edges.length > 0) {
                 const tc = voxelCenter(tv.x, tv.y, tv.z);
+                const geometryScale = tileGeometryScale(tileDef, VOXEL_SIZE);
                 const glPos = [];
                 for (const [u, w] of tileDef.graph.edges) {
                     const p0 = tileDef.graph.vertices[u], p1 = tileDef.graph.vertices[w];
-                    glPos.push(tc.x + p0[0] * VOXEL_SIZE, tc.y + p0[1] * VOXEL_SIZE, tc.z + p0[2] * VOXEL_SIZE, tc.x + p1[0] * VOXEL_SIZE, tc.y + p1[1] * VOXEL_SIZE, tc.z + p1[2] * VOXEL_SIZE);
+                    glPos.push(tc.x + p0[0] * geometryScale, tc.y + p0[1] * geometryScale, tc.z + p0[2] * geometryScale, tc.x + p1[0] * geometryScale, tc.y + p1[1] * geometryScale, tc.z + p1[2] * geometryScale);
                 }
                 const glGeo = new THREE.BufferGeometry();
                 glGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(glPos), 3));

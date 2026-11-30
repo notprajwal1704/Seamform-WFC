@@ -45,6 +45,7 @@ function applyCatmullClarkToPQStrips(solidData, levels = 1, reoptimizePQ = false
         initSolidFaceLoops(solidData, solidData.directionMode || 'longitudinal');
     }
 
+    let fixed = new Set(solidData.isHostMeshTile ? [] : (solidData.fixedVertexIndices || []));
     let currVerts = solidData.vertices.map(v => toV3(v));
     let currQuads = (solidData.quads || []).map(q => [...q]);
     let currTris  = (solidData.triangles || []).map(t => [...t]);
@@ -144,7 +145,7 @@ function applyCatmullClarkToPQStrips(solidData, levels = 1, reoptimizePQ = false
         for (let eIdx = 0; eIdx < nE; eIdx++) {
             const e = edgeList[eIdx];
             const isStripBorder = (boundaryMode === 'preserve_strip_creases') && (e.loopIds.size >= 2);
-            if (e.faces.length !== 2 || isStripBorder) {
+            if ((fixed.has(e.u) && fixed.has(e.v)) || e.faces.length !== 2 || isStripBorder) {
                 edgePoints[eIdx] = e.mid.clone();
             } else {
                 edgePoints[eIdx] = new V3()
@@ -161,7 +162,7 @@ function applyCatmullClarkToPQStrips(solidData, levels = 1, reoptimizePQ = false
             const incF = vertIncidentFaces[vIdx];
             const incE = vertIncidentEdges[vIdx];
             const n = incF.length;
-            if (n === 0) {
+            if (fixed.has(vIdx) || n === 0) {
                 newVerts[vIdx] = currVerts[vIdx].clone();
                 continue;
             }
@@ -263,6 +264,10 @@ function applyCatmullClarkToPQStrips(solidData, levels = 1, reoptimizePQ = false
             });
         }
 
+        const nextFixed = new Set(fixed);
+        for (const e of edgeList) if (fixed.has(e.u) && fixed.has(e.v)) nextFixed.add(nV + nF + e.id);
+        allFaces.forEach((face, i) => { if (face.every(v => fixed.has(v))) nextFixed.add(nV + i); });
+        fixed = nextFixed;
         currVerts = newVerts;
         currQuads = nextQuads;
         currTris  = [];
@@ -276,6 +281,7 @@ function applyCatmullClarkToPQStrips(solidData, levels = 1, reoptimizePQ = false
 
     const r6 = (val) => Math.round(val * 1e6) / 1e6;
     for (let i = 0; i < currVerts.length; i++) {
+        if (fixed.has(i)) continue;
         currVerts[i].x = r6(currVerts[i].x);
         currVerts[i].y = r6(currVerts[i].y);
         currVerts[i].z = r6(currVerts[i].z);
@@ -288,6 +294,7 @@ function applyCatmullClarkToPQStrips(solidData, levels = 1, reoptimizePQ = false
     let trunkCount = 0;
     for (let i = 0; i < currIsCap.length; i++) if (!currIsCap[i]) trunkCount++;
 
+    solidData.fixedVertexIndices = [...fixed];
     solidData.vertices = currVerts;
     solidData.quads = currQuads;
     solidData.triangles = [];
@@ -416,6 +423,7 @@ function applyLongitudinalOnlySubdivisionToPQStrips(solidData, levels = 1, reopt
         initSolidFaceLoops(solidData, solidData.directionMode || 'longitudinal');
     }
 
+    let fixed = new Set(solidData.isHostMeshTile ? [] : (solidData.fixedVertexIndices || []));
     let currVerts = solidData.vertices.map(v => toV3(v));
     let currQuads = solidData.quads.map(q => [...q]);
     let currTris  = (solidData.triangles || []).map(t => [...t]);
@@ -536,7 +544,7 @@ function applyLongitudinalOnlySubdivisionToPQStrips(solidData, levels = 1, reopt
         // so every bar's quads ALWAYS split cleanly into 2 convex child quads without folding short bars!
         for (let vIdx = 0; vIdx < nV; vIdx++) {
             const nbrs = Array.from(vertLongNeighbors[vIdx]);
-            const isPinned = vertRingCreaseCount[vIdx] > 0;
+            const isPinned = fixed.has(vIdx) || vertRingCreaseCount[vIdx] > 0;
             if (isPinned || nbrs.length <= 1) {
                 newVerts[vIdx] = currVerts[vIdx].clone();
             } else {
@@ -663,6 +671,7 @@ function applyLongitudinalOnlySubdivisionToPQStrips(solidData, levels = 1, reopt
             });
         }
 
+        for (const e of longEdgeList) if (fixed.has(e.u) && fixed.has(e.v)) fixed.add(nV + e.id);
         currVerts = newVerts;
         currQuads = nextQuads;
         currLongColors = nextLongColors;
@@ -674,6 +683,7 @@ function applyLongitudinalOnlySubdivisionToPQStrips(solidData, levels = 1, reopt
 
     const r6 = (val) => Math.round(val * 1e6) / 1e6;
     for (let i = 0; i < currVerts.length; i++) {
+        if (fixed.has(i)) continue;
         currVerts[i].x = r6(currVerts[i].x);
         currVerts[i].y = r6(currVerts[i].y);
         currVerts[i].z = r6(currVerts[i].z);
@@ -687,6 +697,7 @@ function applyLongitudinalOnlySubdivisionToPQStrips(solidData, levels = 1, reopt
     let trunkCount = 0;
     for (let i = 0; i < currIsCap.length; i++) if (!currIsCap[i]) trunkCount++;
 
+    solidData.fixedVertexIndices = [...fixed];
     solidData.vertices = currVerts;
     solidData.quads = currQuads;
     solidData.triangles = currTris;
@@ -734,6 +745,7 @@ function applyRingOnlySubdivisionToPQStrips(solidData, levels = 1, reoptimizePQ 
         initSolidFaceLoops(solidData, solidData.directionMode || 'longitudinal');
     }
 
+    let fixed = new Set(solidData.isHostMeshTile ? [] : (solidData.fixedVertexIndices || []));
     let currVerts = solidData.vertices.map(v => toV3(v));
     let currQuads = solidData.quads.map(q => [...q]);
     let currTris  = (solidData.triangles || []).map(t => [...t]);
@@ -844,7 +856,7 @@ function applyRingOnlySubdivisionToPQStrips(solidData, levels = 1, reoptimizePQ 
         // 1D cubic B-spline ring smoothing (1/8, 6/8, 1/8) with safe step guard matching longitudinal subdiv
         for (let vIdx = 0; vIdx < nV; vIdx++) {
             const nbrs = Array.from(vertRingNeighbors[vIdx]);
-            const isPinned = vertOrthoCreaseCount[vIdx] > 0;
+            const isPinned = fixed.has(vIdx) || vertOrthoCreaseCount[vIdx] > 0;
             if (isPinned || nbrs.length <= 1) {
                 newVerts[vIdx] = currVerts[vIdx].clone();
             } else {
@@ -968,6 +980,7 @@ function applyRingOnlySubdivisionToPQStrips(solidData, levels = 1, reoptimizePQ 
             });
         }
 
+        for (const e of splitEdgeList) if (fixed.has(e.u) && fixed.has(e.v)) fixed.add(nV + e.id);
         currVerts = newVerts;
         currQuads = nextQuads;
         currLongColors = nextLongColors;
@@ -979,6 +992,7 @@ function applyRingOnlySubdivisionToPQStrips(solidData, levels = 1, reoptimizePQ 
 
     const r6 = (val) => Math.round(val * 1e6) / 1e6;
     for (let i = 0; i < currVerts.length; i++) {
+        if (fixed.has(i)) continue;
         currVerts[i].x = r6(currVerts[i].x);
         currVerts[i].y = r6(currVerts[i].y);
         currVerts[i].z = r6(currVerts[i].z);
@@ -992,6 +1006,7 @@ function applyRingOnlySubdivisionToPQStrips(solidData, levels = 1, reoptimizePQ 
     let trunkCount = 0;
     for (let i = 0; i < currIsCap.length; i++) if (!currIsCap[i]) trunkCount++;
 
+    solidData.fixedVertexIndices = [...fixed];
     solidData.vertices = currVerts;
     solidData.quads = currQuads;
     solidData.triangles = currTris;

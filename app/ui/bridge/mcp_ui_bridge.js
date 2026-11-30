@@ -706,6 +706,9 @@ function captureWorkbenchSnapshot(wb) {
             ccLevel: t.ccLevel ?? st.ccSubdivLevel ?? 1,
             meshOnly: Boolean(t.meshOnly),
             skeletonized: Boolean(t.skeletonized),
+            preserveDimensions: Boolean(t.preserveDimensions),
+            referenceBoundsM: t.referenceBoundsM || null,
+            importVoxelSizeM: t.importVoxelSizeM || 1,
             enabled: Boolean(t.enabled),
             rawMesh: t.rawMesh ? { verts: t.rawMesh.verts, faces: t.rawMesh.faces } : null,
         }))
@@ -848,7 +851,11 @@ function restoreReloadSnapshot(wb, tabId) {
                         meshOnly: Boolean(ct.meshOnly),
                         skeletonize: ct.skeletonized ?? snap.skeletonizeMeshTile ?? false,
                         normalize: false,
+                        localCoordinates: true,
+                        preserveDimensions: Boolean(ct.preserveDimensions),
+                        importVoxelSizeM: ct.importVoxelSizeM || 1,
                     });
+                    if (imported) imported.referenceBoundsM = ct.referenceBoundsM || null;
                     if (imported && ct.enabled !== undefined) {
                         imported.enabled = Boolean(ct.enabled);
                     }

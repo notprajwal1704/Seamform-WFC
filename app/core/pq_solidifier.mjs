@@ -620,6 +620,7 @@ function finalizeSolidMesh(rawVertices, quads, triangles, fixedRawIndices, optio
 
     const planarity = computeMeshPlanarityStats(uniqueVertices, finalQuads);
     return {
+        fixedVertexIndices: [...new Set((fixedRawIndices || []).map(i => map[i]))],
         vertices: uniqueVertices,
         quads: finalQuads,
         triangles: finalTriangles,
@@ -655,6 +656,24 @@ function appendPureQuadLeafCap(addVert, quads, quadIsCap, centerPt, ringIdx, isS
         }
         quadIsCap.push(1);
     }
+}
+
+// Extend each connection generator to one common box face, including inclined rims.
+function extendConnectionRing(points, center, outward, bounds) {
+    if (!bounds) return points;
+    let target = null;
+    for (const axis of ['x', 'y', 'z']) {
+        if (Math.abs(outward[axis]) < 1e-8) continue;
+        const value = outward[axis] > 0 ? bounds.max[axis] : bounds.min[axis];
+        const distance = (value - center[axis]) / outward[axis];
+        if (distance >= -1e-6 && (!target || distance < target.distance)) target = { axis, value, distance };
+    }
+    if (!target) return points;
+    return points.map(p => {
+        const result = p.clone().addScaledVector(outward, (target.value - p[target.axis]) / outward[target.axis]);
+        result[target.axis] = target.value;
+        return result;
+    });
 }
 
 function solidifyGraphBisectorStitched(nSides, wid, nodes, edges, activeEdges, adj, options = {}) {
@@ -712,6 +731,7 @@ function solidifyGraphBisectorStitched(nSides, wid, nodes, edges, activeEdges, a
     const triangles = [];
     const barStripSpecs = new Array(edges.length).fill(null);
     const barQuadGrids = new Array(edges.length).fill(null);
+    const fixedRawIndices = [];
     const leafEndSpecs = [];
     const barMidRingSpecs = [];
     const addVert = (p) => { rawVertices.push(p.clone()); return rawVertices.length - 1; };
@@ -772,6 +792,8 @@ function solidifyGraphBisectorStitched(nSides, wid, nodes, edges, activeEdges, a
             if (cost < minCost) { minCost = cost; bestS = s; }
         }
 
+        if (ring1.isLeaf) ring1.pts = extendConnectionRing(ring1.pts, V1, new V3().subVectors(V1, V2).normalize(), options.connectionBounds);
+        if (ring2.isLeaf) ring2.pts = extendConnectionRing(ring2.pts, V2, new V3().subVectors(V2, V1).normalize(), options.connectionBounds);
         const idx1 = ring1.pts.map(p => addVert(p));
         const idx2 = new Array(N2);
         const pts2Aligned = new Array(N2);
@@ -905,15 +927,18 @@ function solidifyGraphBisectorStitched(nSides, wid, nodes, edges, activeEdges, a
             });
         }
 
+        if (ring1.isLeaf) fixedRawIndices.push(...idx1);
+        if (ring2.isLeaf) fixedRawIndices.push(...idx2);
+
         if (capLeafEnds && ring1.isLeaf) {
-            appendPureQuadLeafCap(addVert, quads, quadIsCap, V1, idx1, true);
+            appendPureQuadLeafCap(addVert, quads, quadIsCap, extendConnectionRing([V1], V1, barDir.clone().negate(), options.connectionBounds)[0], idx1, true);
         }
         if (capLeafEnds && ring2.isLeaf) {
-            appendPureQuadLeafCap(addVert, quads, quadIsCap, V2, idx2, false);
+            appendPureQuadLeafCap(addVert, quads, quadIsCap, extendConnectionRing([V2], V2, barDir, options.connectionBounds)[0], idx2, false);
         }
     }
 
-    const finalized = finalizeSolidMesh(rawVertices, quads, triangles, null, {
+    const finalized = finalizeSolidMesh(rawVertices, quads, triangles, fixedRawIndices, {
         wid,
         weldEps: Math.min(2e-5, Math.max(1e-7, wid * 2e-3)),
         quadIsCap,
@@ -1021,6 +1046,7 @@ function solidifyGraph(graphVertices, graphEdges, options = {}) {
 
     if (stitchAtBisectors) {
         const bisected = solidifyGraphBisectorStitched(nSides, wid, nodes, edges, activeEdges, adj, {
+            connectionBounds: options.connectionBounds,
             capLeafEnds,
             miterClamp,
             longitudinalSubdivLevels: subdivLevels,
@@ -1121,6 +1147,7 @@ function solidifyGraph(graphVertices, graphEdges, options = {}) {
         }
     }
 
+    const fixedRawIndices = [];
     const coarseSides = Math.max(4, Math.round(nSides / 2) + (Math.round(nSides / 2) % 2));
     for (let edge of activeEdges) {
         const edgeId = edge.id;
@@ -1147,6 +1174,14 @@ function solidifyGraph(graphVertices, graphEdges, options = {}) {
             idx2.push(addVert(pEnd.clone().addScaledVector(e1, Math.cos(theta) * r_end).addScaledVector(e2, Math.sin(theta) * r_end)));
         }
 
+        for (const [indices, center, outward, leaf] of [
+            [idx1, pStart, n_canon.clone().negate(), v1_val === 1],
+            [idx2, pEnd, n_canon, v2_val === 1]
+        ]) {
+            if (!leaf) continue;
+            const extended = extendConnectionRing(indices.map(i => rawVertices[i]), center, outward, options.connectionBounds);
+            indices.forEach((id, k) => rawVertices[id].copy(extended[k]));
+        }
         const rowQuads = [];
         for (let j = 0; j < nSides; j++) {
             const next_j = (j + 1) % nSides;
@@ -1167,15 +1202,17 @@ function solidifyGraph(graphVertices, graphEdges, options = {}) {
             rRings: Array.from({ length: nBSpec + 1 }, (_, m) => r_start + (m / nBSpec) * (r_end - r_start))
         };
 
-        if (capLeafEnds && v1_val === 1) appendPureQuadLeafCap(addVert, quads, quadIsCap, pStart, idx1, true);
-        if (capLeafEnds && v2_val === 1) appendPureQuadLeafCap(addVert, quads, quadIsCap, pEnd, idx2, false);
+        if (v1_val === 1) fixedRawIndices.push(...idx1);
+        if (v2_val === 1) fixedRawIndices.push(...idx2);
+        if (capLeafEnds && v1_val === 1) appendPureQuadLeafCap(addVert, quads, quadIsCap, extendConnectionRing([pStart], pStart, n_canon.clone().negate(), options.connectionBounds)[0], idx1, true);
+        if (capLeafEnds && v2_val === 1) appendPureQuadLeafCap(addVert, quads, quadIsCap, extendConnectionRing([pEnd], pEnd, n_canon, options.connectionBounds)[0], idx2, false);
     }
 
     const mergedJoint = mergeTrianglesToQuads(rawVertices, jointTriangles);
     for (let q of mergedJoint.quads) { quads.push(q); quadIsCap.push(1); }
     for (let t of mergedJoint.triangles) triangles.push(t);
 
-    const finalized = finalizeSolidMesh(rawVertices, quads, triangles, null, {
+    const finalized = finalizeSolidMesh(rawVertices, quads, triangles, fixedRawIndices, {
         wid,
         weldEps: Math.min(1e-4, Math.max(1e-6, wid * 0.01)),
         quadIsCap,

@@ -10,6 +10,7 @@
  */
 
 import * as THREE from 'three';
+import { tileGeometryScale } from '../../core/tile_dimensions.mjs';
 import { classifyPanelSeams, fabricationPanelAssignments } from '../../core/pq_seam_load_paths.mjs';
 import { packFabricationSheets } from '../../core/fabrication_sheet_pack.mjs';
 import {
@@ -37,14 +38,18 @@ import {
 import { applyOutlinerVisibility, refreshOutliner } from '../display/display_hud.js';
 
 let unrollStripMats = null;
+function fabricationPanelColor(panelId, palette = getActiveLoopPalette()) {
+    return new THREE.Color(palette[panelId % palette.length]).lerp(new THREE.Color(0xffffff), 0.18);
+}
+
 function getUnrollStripMats() {
     const pal = getActiveLoopPalette();
     if (!unrollStripMats || unrollStripMats.length !== pal.length) {
-        unrollStripMats = pal.map(hex => new THREE.MeshBasicMaterial({
-            color: hex, transparent: true, opacity: 0.88, side: THREE.DoubleSide
+        unrollStripMats = pal.map((hex, id) => new THREE.MeshBasicMaterial({
+            color: fabricationPanelColor(id, pal), side: THREE.DoubleSide
         }));
     } else {
-        pal.forEach((hex, idx) => unrollStripMats[idx].color.setHex(hex));
+        pal.forEach((hex, idx) => unrollStripMats[idx].color.copy(fabricationPanelColor(idx, pal)));
     }
     return unrollStripMats;
 }
@@ -487,9 +492,7 @@ export function buildUnrolledPatternsDataForUI(solid = appState.lastSolidData, g
     const activeGraph = graph || (actions.getActiveGraphWithAnchors ? actions.getActiveGraphWithAnchors() : null);
     const { widthMm, heightMm } = faceLoopState.sheetSize;
     const pack = (data, source) => {
-        const unrolledJson = packFabricationSheets(data, widthMm / 1000, heightMm / 1000, {
-            holesForSplit: quads => CORE.computeStripConnectionHoles2D(quads, faceLoopState.holes)
-        });
+        const unrolledJson = packFabricationSheets(data, widthMm / 1000, heightMm / 1000);
         const patternsSvg = CORE.buildUnrolledPatternsSVG(unrolledJson, { holes: faceLoopState.holes });
         const oversizedIds = new Set((unrolledJson.oversized || []).map(part => part.edgeIndex));
         const oversizedBars = data.bars.filter(bar => oversizedIds.has(bar.edgeIndex));
@@ -593,8 +596,7 @@ export function renderUnrolledStrips3D() {
         const first = oversized[0];
         const note = first ? ' · ' + oversized.length + ' too large (e.g. ' +
             Math.ceil(first.widthM * 1000) + ' × ' + Math.ceil(first.heightM * 1000) + ' mm before margins; shown unpacked)' : '';
-        const split = bars.some(bar => bar.partCount > 1) ? ' · split at quad edges' : '';
-        setTxt('sheet-fit-status', bars.length + ' panels on ' + sheetCount + ' sheet(s)' + split + note);
+        setTxt('sheet-fit-status', bars.length + ' panels on ' + sheetCount + ' sheet(s)' + note);
         if (sheets.length > 0) {
             const { nCols, nRows, sheetTransforms } = computeUnrolledSheetGridLayout(sheets, startX, tMinY, tMaxY);
 
@@ -627,14 +629,9 @@ export function renderUnrolledStrips3D() {
                 sGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
                 sGeo.setIndex(idx);
                 sGeo.computeVertexNormals();
-                const lp = faceLoopState.loops ? faceLoopState.loops[bar.edgeIndex] : null;
-                let sMat;
-                if (lp && lp.colorHex !== undefined) {
-                    const c = new THREE.Color(lp.colorHex).lerp(new THREE.Color(0xffffff), 0.22);
-                    sMat = new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide });
-                } else {
-                    sMat = mats[bar.edgeIndex % mats.length];
-                }
+                // edgeIndex is the fabrication panel ID, also used on the solid.
+                // Face-loop IDs are a separate index space for graph-based panels.
+                const sMat = mats[bar.edgeIndex % mats.length];
                 const sMesh = new THREE.Mesh(sGeo, arcticOn ? sharedMaterials.arctic : sMat);
                 sMesh.userData.baseMaterial = sMat;
                 sMesh.userData.unrollLoopId = bar.edgeIndex;
@@ -1107,8 +1104,7 @@ export function renderTubularMesh(solid, opts = {}) {
             else tmpC.copy(heatAmber).lerp(heatCrimson, Math.min(1, (relErr - 0.005) / 0.02));
         } else if ((mode === 'longitudinal' || mode === 'ring') && fabricationPanels.has(qi)) {
             const lid = fabricationPanels.get(qi);
-            tmpC.setHex(activePal[lid % activePal.length]);
-            tmpC.lerp(new THREE.Color(0xffffff), 0.18);
+            tmpC.copy(fabricationPanelColor(lid, activePal));
         } else {
             tmpC.copy(solidIvory);
         }
@@ -1341,16 +1337,17 @@ function buildHostMeshSolidFromVoxels() {
             ? td.quads
             : (td.previewQuads && td.previewQuads.length > 0 ? td.previewQuads : []);
         if (faceQuads.length === 0) continue;
+        const geometryScale = tileGeometryScale(td, VOXEL_SIZE);
 
         const cx = GRID_ORIGIN.x + v.x * VOXEL_SIZE + half;
         const cy = GRID_ORIGIN.y + v.y * VOXEL_SIZE + half;
         const cz = GRID_ORIGIN.z + v.z * VOXEL_SIZE + half;
 
         for (const q of faceQuads) {
-            const p0 = new CORE.V3(cx + q[0][0] * VOXEL_SIZE, cy + q[0][1] * VOXEL_SIZE, cz + q[0][2] * VOXEL_SIZE);
-            const p1 = new CORE.V3(cx + q[1][0] * VOXEL_SIZE, cy + q[1][1] * VOXEL_SIZE, cz + q[1][2] * VOXEL_SIZE);
-            const p2 = new CORE.V3(cx + q[2][0] * VOXEL_SIZE, cy + q[2][1] * VOXEL_SIZE, cz + q[2][2] * VOXEL_SIZE);
-            const p3 = new CORE.V3(cx + q[3][0] * VOXEL_SIZE, cy + q[3][1] * VOXEL_SIZE, cz + q[3][2] * VOXEL_SIZE);
+            const p0 = new CORE.V3(cx + q[0][0] * geometryScale, cy + q[0][1] * geometryScale, cz + q[0][2] * geometryScale);
+            const p1 = new CORE.V3(cx + q[1][0] * geometryScale, cy + q[1][1] * geometryScale, cz + q[1][2] * geometryScale);
+            const p2 = new CORE.V3(cx + q[2][0] * geometryScale, cy + q[2][1] * geometryScale, cz + q[2][2] * geometryScale);
+            const p3 = new CORE.V3(cx + q[3][0] * geometryScale, cy + q[3][1] * geometryScale, cz + q[3][2] * geometryScale);
             const b = rawPts.length;
             if (samePt(p2, p3)) {
                 rawPts.push(p0, p1, p2);

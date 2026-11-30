@@ -9,6 +9,7 @@
  */
 
 import * as THREE from 'three';
+import { tileGeometryScale, centerPhysicalGeometry } from '../../core/tile_dimensions.mjs';
 import {
     appState,
     actions,
@@ -120,9 +121,9 @@ export function mountTab1Tiles() {
                     <input type="number" id="num-cc-level" autocomplete="off" min="0" max="4" step="1" value="1" class="w-11 px-1 py-0.5 bg-gray-800 border border-gray-700 rounded text-right text-gray-100">
                 </div>
                 <div class="flex items-center justify-between pt-0.5 text-[10px] text-gray-400">
-                    <label class="flex items-center space-x-1.5 cursor-pointer" title="Center and scale each imported mesh uniformly to fit inside the unit tile voxel">
+                    <label class="flex items-center space-x-1.5 cursor-pointer" title="Use the surrounding box curves as the shared voxel reference; geometry and box scale together.">
                         <input type="checkbox" id="chk-norm-voxel" autocomplete="off" checked class="accent-pink-500 rounded">
-                        <span>Fit to Tile Voxel</span>
+                        <span>Fit to reference voxel</span>
                     </label>
                     <label class="flex items-center space-x-1.5 cursor-pointer" title="Disable built-in tiles when importing custom modules">
                         <input type="checkbox" id="chk-disable-builtin" autocomplete="off" checked class="accent-pink-500 rounded">
@@ -159,9 +160,9 @@ export function mountTab1Tiles() {
                     <input type="number" id="num-mesh-only-cc" autocomplete="off" min="0" max="4" step="1" value="0" class="w-11 px-1 py-0.5 bg-gray-800 border border-gray-700 rounded text-right text-gray-100">
                 </div>
                 <div class="flex items-center justify-between pt-0.5 text-[10px] text-gray-400">
-                    <label class="flex items-center space-x-1.5 cursor-pointer" title="Center and scale each imported mesh uniformly to fit inside the unit tile voxel">
+                    <label class="flex items-center space-x-1.5 cursor-pointer" title="Use the surrounding box curves as the shared voxel reference; geometry and box scale together.">
                         <input type="checkbox" id="chk-mesh-only-norm" autocomplete="off" checked class="accent-cyan-500 rounded">
-                        <span>Fit to Tile Voxel</span>
+                        <span>Fit to reference voxel</span>
                     </label>
                     <label class="flex items-center space-x-1.5 cursor-pointer" title="Disable built-in tiles when importing mesh tiles">
                         <input type="checkbox" id="chk-mesh-only-custom-only" autocomplete="off" checked class="accent-cyan-500 rounded">
@@ -229,6 +230,7 @@ export function appendTileInstance3D(targetGroup, tileDef, center, scale = 1.0, 
 
     }
 
+    const geometryScale = tileGeometryScale(tileDef, appState.VOXEL_SIZE) * scale / appState.VOXEL_SIZE;
     const faceQuads = (tileDef.quads && tileDef.quads.length > 0)
         ? tileDef.quads
         : (tileDef.previewQuads && tileDef.previewQuads.length > 0 ? tileDef.previewQuads : []);
@@ -241,7 +243,7 @@ export function appendTileInstance3D(targetGroup, tileDef, center, scale = 1.0, 
             const quad = faceQuads[q];
             const base = pos.length / 3;
             for (let k = 0; k < 4; k++) {
-                pos.push(center.x + quad[k][0] * scale, center.y + quad[k][1] * scale, center.z + quad[k][2] * scale);
+                pos.push(center.x + quad[k][0] * geometryScale, center.y + quad[k][1] * geometryScale, center.z + quad[k][2] * geometryScale);
                 col.push(cr, cg, cb);
             }
             idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -249,8 +251,8 @@ export function appendTileInstance3D(targetGroup, tileDef, center, scale = 1.0, 
             for (let k = 0; k < ringCount; k++) {
                 const a = quad[k], b = quad[(k + 1) % ringCount];
                 wire.push(
-                    center.x + a[0] * scale, center.y + a[1] * scale, center.z + a[2] * scale,
-                    center.x + b[0] * scale, center.y + b[1] * scale, center.z + b[2] * scale
+                    center.x + a[0] * geometryScale, center.y + a[1] * geometryScale, center.z + a[2] * geometryScale,
+                    center.x + b[0] * geometryScale, center.y + b[1] * geometryScale, center.z + b[2] * geometryScale
                 );
             }
         }
@@ -296,8 +298,8 @@ export function appendTileInstance3D(targetGroup, tileDef, center, scale = 1.0, 
         for (let e = 0; e < te.length; e++) {
             const p0 = tv[te[e][0]], p1 = tv[te[e][1]];
             const o = e * 6;
-            gPos[o]     = center.x + p0[0] * scale; gPos[o + 1] = center.y + p0[1] * scale; gPos[o + 2] = center.z + p0[2] * scale;
-            gPos[o + 3] = center.x + p1[0] * scale; gPos[o + 4] = center.y + p1[1] * scale; gPos[o + 5] = center.z + p1[2] * scale;
+            gPos[o]     = center.x + p0[0] * geometryScale; gPos[o + 1] = center.y + p0[1] * geometryScale; gPos[o + 2] = center.z + p0[2] * geometryScale;
+            gPos[o + 3] = center.x + p1[0] * geometryScale; gPos[o + 4] = center.y + p1[1] * geometryScale; gPos[o + 5] = center.z + p1[2] * geometryScale;
         }
         const gLines = makeFatLineSegments(
             gPos,
@@ -308,12 +310,12 @@ export function appendTileInstance3D(targetGroup, tileDef, center, scale = 1.0, 
         targetGroup.add(gLines);
 
         if (te.length <= 64) {
-            const nodeR = Math.max(0.005 * scale, Math.min(0.018 * scale, (0.095 * scale) / Math.sqrt(Math.max(6, tv.length)))) * nodeMult;
+            const nodeR = Math.max(0.005 * geometryScale, Math.min(0.018 * geometryScale, (0.095 * geometryScale) / Math.sqrt(Math.max(6, tv.length)))) * nodeMult;
             const nGeo = new THREE.SphereGeometry(nodeR, 10, 10);
             const inst = new THREE.InstancedMesh(nGeo, sharedMaterials.graphNode, tv.length);
             const dummy = new THREE.Object3D();
             for (let i = 0; i < tv.length; i++) {
-                dummy.position.set(center.x + tv[i][0] * scale, center.y + tv[i][1] * scale, center.z + tv[i][2] * scale);
+                dummy.position.set(center.x + tv[i][0] * geometryScale, center.y + tv[i][1] * geometryScale, center.z + tv[i][2] * geometryScale);
                 dummy.updateMatrix();
                 inst.setMatrixAt(i, dummy.matrix);
             }
@@ -326,8 +328,8 @@ export function appendTileInstance3D(targetGroup, tileDef, center, scale = 1.0, 
 
     if (showSockets && Array.isArray(tileDef.sockets)) {
         const faceOffsets = [[hs, 0, 0], [-hs, 0, 0], [0, hs, 0], [0, -hs, 0], [0, 0, hs], [0, 0, -hs]];
-        const openR = 0.052 * scale * nodeMult;
-        const closedR = 0.028 * scale * nodeMult;
+        const openR = 0.052 * geometryScale * nodeMult;
+        const closedR = 0.028 * geometryScale * nodeMult;
         for (let d = 0; d < 6; d++) {
             const isOpen = !!tileDef.sockets[d];
             const sGeo = new THREE.SphereGeometry(isOpen ? openR : closedR, 12, 12);
@@ -921,9 +923,9 @@ export function importCurveModuleFromData(name, rawVerts, rawEdges, options = {}
     }
     if (verts.length < 2 || edges.length === 0) return null;
 
-    const baseVerts = normalize ? normalizeMeshToUnitVoxel(verts, options.refBounds || null) : verts;
+    const baseVerts = normalize ? normalizeMeshToUnitVoxel(verts, options.refBounds || null) : centerPhysicalGeometry(verts, options.refBounds);
     const graph = { vertices: baseVerts, edges };
-    const sockets = detectTileSocketsFromGraph(graph.vertices);
+    const sockets = detectTileSocketsFromGraph(normalize ? graph.vertices : normalizeMeshToUnitVoxel(verts, options.refBounds));
     const quads = CORE.buildQuadsFromGraph(graph);
 
     const customIdx = appState.TILES.filter(t => t.isCustomGraph).length;
@@ -945,6 +947,9 @@ export function importCurveModuleFromData(name, rawVerts, rawEdges, options = {}
         previewQuads: [],
         graph,
         isCustomGraph: true,
+        preserveDimensions: options.preserveDimensions ?? !normalize,
+        referenceBoundsM: options.refBounds || null,
+        importVoxelSizeM: options.importVoxelSizeM || appState.VOXEL_SIZE,
         ccLevel: 0
     };
 
@@ -1010,7 +1015,7 @@ export function importMeshModuleFromData(name, rawVerts, rawFaces, options = {})
     const welded = weldMeshVertices(rawVerts, rawFaces, 1e-5);
     if (welded.verts.length === 0 || welded.faces.length === 0) return null;
 
-    const baseVerts = normalize ? normalizeMeshToUnitVoxel(welded.verts, options.refBounds || null) : welded.verts;
+    const baseVerts = options.localCoordinates ? welded.verts : (normalize ? normalizeMeshToUnitVoxel(welded.verts, options.refBounds || null) : centerPhysicalGeometry(welded.verts, options.refBounds));
     const sub = catmullClarkSubdivide(baseVerts, welded.faces, ccIterations);
     let graph;
     if (meshOnly) {
@@ -1023,7 +1028,7 @@ export function importMeshModuleFromData(name, rawVerts, rawFaces, options = {})
     } else {
         graph = extractGraphFromMesh(sub.verts, sub.faces);
     }
-    const sockets = detectTileSocketsFromGraph(meshOnly ? sub.verts : graph.vertices);
+    const sockets = detectTileSocketsFromGraph(normalize ? (meshOnly ? sub.verts : graph.vertices) : normalizeMeshToUnitVoxel(welded.verts, options.refBounds));
     const previewQuads = buildPreviewQuadsFromSubMesh(sub.verts, sub.faces);
 
     const customIdx = appState.TILES.filter(t => t.isCustomGraph).length;
@@ -1047,6 +1052,9 @@ export function importMeshModuleFromData(name, rawVerts, rawFaces, options = {})
         subMesh: { verts: sub.verts, faces: sub.faces },
         graph,
         isCustomGraph: true,
+        preserveDimensions: options.preserveDimensions ?? !normalize,
+        referenceBoundsM: options.refBounds || null,
+        importVoxelSizeM: options.importVoxelSizeM || appState.VOXEL_SIZE,
         meshOnly,
         skeletonized: useSkeleton,
         ccLevel: ccIterations,
@@ -1400,6 +1408,10 @@ export function initTab1Tiles() {
                     }
                 }
                 if (importedCount > 0 && lastImportedTile) {
+                    const ref = lastImportedTile.referenceBoundsM;
+                    if (ref && actions.setVoxelSize) {
+                        actions.setVoxelSize(Math.max(...ref.max.map((v, a) => v - ref.min[a])), { zoom: false });
+                    }
                     if (disableBuiltins) appState.TILES.forEach(t => { if (!t.isCustomGraph) t.enabled = false; });
                     appState.inspectedTileId = lastImportedTile.id;
                     if (actions.clearActiveAnalysisOverlaysForTopo) actions.clearActiveAnalysisOverlaysForTopo();
@@ -1544,6 +1556,10 @@ export function initTab1Tiles() {
                     }
                 }
                 if (importedCount > 0 && lastImportedTile) {
+                    const ref = lastImportedTile.referenceBoundsM;
+                    if (ref && actions.setVoxelSize) {
+                        actions.setVoxelSize(Math.max(...ref.max.map((v, a) => v - ref.min[a])), { zoom: false });
+                    }
                     if (disableBuiltins) appState.TILES.forEach(t => { if (!t.isCustomGraph) t.enabled = false; });
                     appState.inspectedTileId = lastImportedTile.id;
                     if (actions.clearActiveAnalysisOverlaysForTopo) actions.clearActiveAnalysisOverlaysForTopo();

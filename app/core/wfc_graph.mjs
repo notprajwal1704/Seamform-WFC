@@ -12,6 +12,7 @@
  * Outputs: Welded single-component centerline graphs { vertices, edges, anchors, boundingBox }
  */
 
+import { tileGeometryScale } from './tile_dimensions.mjs';
 import {
     V3,
     toV3,
@@ -304,6 +305,7 @@ function buildWeldedGraphFromVoxels(voxels, tiles, gridResolution, voxelSize = 1
         const cx = origin.x + (v.x + 0.5) * voxelSize;
         const cy = origin.y + (v.y + 0.5) * voxelSize;
         const cz = origin.z + (v.z + 0.5) * voxelSize;
+        const geometryScale = tileGeometryScale(tileDef, voxelSize);
         const tv = tileDef.graph.vertices;
         const te = tileDef.graph.edges;
         rawVertexCount += tv.length;
@@ -311,7 +313,7 @@ function buildWeldedGraphFromVoxels(voxels, tiles, gridResolution, voxelSize = 1
 
         const localMap = new Int32Array(tv.length);
         for (let j = 0; j < tv.length; j++) {
-            localMap[j] = weldPoint(cx + tv[j][0] * voxelSize, cy + tv[j][1] * voxelSize, cz + tv[j][2] * voxelSize);
+            localMap[j] = weldPoint(cx + tv[j][0] * geometryScale, cy + tv[j][1] * geometryScale, cz + tv[j][2] * geometryScale);
         }
         for (let j = 0; j < te.length; j++) {
             const u = localMap[te[j][0]], w = localMap[te[j][1]];

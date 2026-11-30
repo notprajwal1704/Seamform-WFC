@@ -9,6 +9,7 @@
  */
 
 import * as THREE from 'three';
+import { tileGeometryScale } from '../../core/tile_dimensions.mjs';
 import {
     appState,
     actions,
@@ -513,8 +514,8 @@ export function buildExportDoc() {
     enabledTiles.forEach((t, idx) => {
         const tx = (idx - (enabledTiles.length - 1) * 0.5) * tileSpacing, tz = VOXEL_SIZE * 0.5;
         const faceQuads = (t.quads && t.quads.length > 0) ? t.quads : (t.previewQuads || []);
-        if (faceQuads.length > 0) addQuadArrayAsRhinoMesh(attrTiles, `Tile_${t.short}_Mesh`, faceQuads, [tx, tileRowY, tz], VOXEL_SIZE);
-        if (t.graph && t.graph.edges && t.graph.edges.length > 0) addGraphLinesAndNodes(attrTiles, `Tile_${t.short}`, t.graph.vertices, t.graph.edges, null, [tx, tileRowY, tz], VOXEL_SIZE);
+        if (faceQuads.length > 0) addQuadArrayAsRhinoMesh(attrTiles, `Tile_${t.short}_Mesh`, faceQuads, [tx, tileRowY, tz], tileGeometryScale(t, VOXEL_SIZE));
+        if (t.graph && t.graph.edges && t.graph.edges.length > 0) addGraphLinesAndNodes(attrTiles, `Tile_${t.short}`, t.graph.vertices, t.graph.edges, null, [tx, tileRowY, tz], tileGeometryScale(t, VOXEL_SIZE));
     });
     attrTiles.delete();
 
@@ -530,7 +531,7 @@ export function buildExportDoc() {
             const qList = (tDef.quads && tDef.quads.length > 0) ? tDef.quads : (tDef.previewQuads || []);
             if (qList.length > 0 && actions.voxelCenter) {
                 const c = actions.voxelCenter(v.x, v.y, v.z);
-                addQuadArrayAsRhinoMesh(attrTopoTiles, `Vox_${v.x}_${v.y}_${v.z}_${tDef.short}`, qList, [c.x, c.y, c.z], VOXEL_SIZE);
+                addQuadArrayAsRhinoMesh(attrTopoTiles, `Vox_${v.x}_${v.y}_${v.z}_${tDef.short}`, qList, [c.x, c.y, c.z], tileGeometryScale(tDef, VOXEL_SIZE));
             }
         }
     }
